@@ -1,0 +1,6 @@
+# AutoCalib Stage 1, CPU part (tests, --recompute). The GPU models are installed separately on Colab:
+#   pip install git+https://github.com/facebookresearch/sam3      (gated checkpoint: hf auth login)
+#   pip install git+https://github.com/microsoft/MoGe.git
+numpy>=1.26
+opencv-python>=4.9
+scikit-image>=0.22
