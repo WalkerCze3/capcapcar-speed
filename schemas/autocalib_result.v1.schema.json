@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "autocalib-result/1",
+  "title": "AutoCalib result (Stage 1)",
+  "description": "Output of AutoCalib for one camera view. Pixel coordinates are in the analysed image (x right, y down). Road coordinates are metres on the road plane: x along the road (away from the camera), y across. See docs/autocalib-result-format.md.",
+  "type": "object",
+  "required": ["schema_version", "status", "method", "created_at", "image", "source", "models", "camera",
+               "road_plane", "road_frame", "scale", "band", "image_to_road", "dashes", "manual_points",
+               "check", "overrides", "stage2"],
+  "additionalProperties": false,
+  "$defs": {
+    "vec2": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+    "mat3": {"type": "array", "items": {"$ref": "#/$defs/vec3"}, "minItems": 3, "maxItems": 3}
+  },
+  "properties": {
+    "schema_version": {"const": "autocalib-result/1"},
+    "status": {"enum": ["ok", "needs_review", "failed"],
+               "description": "ok: image_to_road can be used. needs_review: a scale exists but the dash check failed; show the user the dashes (fix them, or do manual_dlt). failed: no usable calibration."},
+    "method": {"enum": ["auto_dashes", "user_dashes", "manual_dlt"]},
+    "created_at": {"type": "string", "description": "ISO 8601, UTC"},
+    "image": {
+      "type": "object", "required": ["width", "height"], "additionalProperties": false,
+      "properties": {"width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}
+    },
+    "source": {
+      "type": "object", "required": ["video", "frames_used"], "additionalProperties": false,
+      "properties": {"video": {"type": ["string", "null"]}, "frames_used": {"type": ["integer", "null"]}}
+    },
+    "models": {
+      "type": "object", "required": ["road_segmenter", "geometry"], "additionalProperties": false,
+      "properties": {"road_segmenter": {"type": ["string", "null"]}, "geometry": {"type": ["string", "null"]}}
+    },
+    "camera": {
+      "type": ["object", "null"], "required": ["K"], "additionalProperties": false,
+      "properties": {"K": {"$ref": "#/$defs/mat3", "description": "Intrinsics in pixels (from MoGe-2)"}}
+    },
+    "road_plane": {
+      "type": ["object", "null"], "required": ["normal", "d", "inlier_ratio", "n_inliers"], "additionalProperties": false,
+      "description": "n . X + d = 0 in camera coordinates (x right, y down, z forward), model units; n points towards the camera.",
+      "properties": {"normal": {"$ref": "#/$defs/vec3"}, "d": {"type": "number"}, "inlier_ratio": {"type": "number"},
+                     "n_inliers": {"type": "integer", "minimum": 0}}
+    },
+    "road_frame": {
+      "type": ["object", "null"], "required": ["origin", "along", "across"], "additionalProperties": false,
+      "description": "Origin (band centre, model units) and unit axes of the road coordinates, in camera coordinates.",
+      "properties": {"origin": {"$ref": "#/$defs/vec3"}, "along": {"$ref": "#/$defs/vec3"}, "across": {"$ref": "#/$defs/vec3"}}
+    },
+    "scale": {
+      "type": ["object", "null"],
+      "required": ["metres_per_unit", "dash_length_m", "n_dashes_in_band", "mean_dash_length_units", "overridden"],
+      "additionalProperties": false,
+      "properties": {
+        "metres_per_unit": {"type": "number", "exclusiveMinimum": 0, "description": "s = L / mean(l_i)"},
+        "dash_length_m": {"type": "number", "exclusiveMinimum": 0, "description": "L"},
+        "n_dashes_in_band": {"type": "integer", "minimum": 0},
+        "mean_dash_length_units": {"type": "number"},
+        "overridden": {"type": "boolean", "description": "true if s was given (Overrides.scale) instead of computed"}
+      }
+    },
+    "band": {
+      "type": ["object", "null"],
+      "required": ["requested_length_m", "length_m", "expansions", "along_range_m", "image_polygon"],
+      "additionalProperties": false,
+      "properties": {
+        "requested_length_m": {"type": "number"},
+        "length_m": {"type": "number", "description": "Final band length along the road, metres"},
+        "expansions": {"type": "integer", "minimum": 0},
+        "along_range_m": {"$ref": "#/$defs/vec2", "description": "Band limits along the road, road metres"},
+        "image_polygon": {"type": ["array", "null"], "items": {"$ref": "#/$defs/vec2"}, "minItems": 4, "maxItems": 4,
+                          "description": "Band corners in pixels; Stage 2 puts entry/exit lines on its ends"}
+      }
+    },
+    "image_to_road": {
+      "type": ["array", "null"],
+      "items": {"$ref": "#/$defs/vec3"}, "minItems": 3, "maxItems": 3,
+      "description": "Homography H: [x_m, y_m, w]^T = H [u_px, v_px, 1]^T, then divide by w. Use the bottom-centre of a vehicle box as (u, v)."
+    },
+    "dashes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "p1", "p2", "source", "status", "in_band", "length_units", "length_m", "rel_error"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "integer"},
+          "p1": {"$ref": "#/$defs/vec2"},
+          "p2": {"$ref": "#/$defs/vec2"},
+          "source": {"enum": ["auto", "user"]},
+          "status": {"enum": ["ok", "outlier", "not_on_road"]},
+          "in_band": {"type": "boolean"},
+          "length_units": {"type": ["number", "null"], "description": "l_i on the plane, model units"},
+          "length_m": {"type": ["number", "null"]},
+          "rel_error": {"type": ["number", "null"], "description": "|length_m - L| / L"}
+        }
+      }
+    },
+    "manual_points": {
+      "type": ["object", "null"],
+      "required": ["image", "road_m", "reprojection_error_m"], "additionalProperties": false,
+      "properties": {
+        "image": {"type": "array", "items": {"$ref": "#/$defs/vec2"}, "minItems": 4},
+        "road_m": {"type": "array", "items": {"$ref": "#/$defs/vec2"}, "minItems": 4},
+        "reprojection_error_m": {"type": "number"}
+      }
+    },
+    "check": {
+      "type": "object", "required": ["passed", "tolerance", "max_rel_error", "reasons"], "additionalProperties": false,
+      "properties": {
+        "passed": {"type": "boolean"},
+        "tolerance": {"type": ["number", "null"]},
+        "max_rel_error": {"type": ["number", "null"]},
+        "reasons": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "overrides": {
+      "type": "array", "items": {"enum": ["road_mask", "K", "plane", "dashes", "scale"]},
+      "description": "Steps whose output was given instead of computed (for step-by-step evaluation)"
+    },
+    "stage2": {
+      "type": ["object", "null"],
+      "description": "Reserved for Stage 2 (ROI from the band, split by direction/lane, entry/exit lines). Always null in Stage 1."
+    }
+  }
+}
